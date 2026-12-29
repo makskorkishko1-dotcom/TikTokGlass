@@ -2,6 +2,9 @@
 from pathlib import Path
 import hashlib
 import itertools
+import os
+import subprocess
+import tempfile
 import re
 import xml.etree.ElementTree as ET
 
@@ -36,10 +39,10 @@ expected_terms = [
     "github.event.repository.id == 1516421080", "github.event.repository.private == false",
     "github.ref == 'refs/heads/main'", "github.run_attempt == '1'", "github.event.deleted == false",
     "github.event.forced == false", "github.event.after == github.sha", "github.event.head_commit.id == github.sha",
-    "contains(github.event.head_commit.message, '[build tiktokglass mpp 0.1.0-alpha]')",
+    "contains(github.event.head_commit.message, '[build tiktokglass mpp 0.1.0-alpha sdk-path]')",
 ]
 assert terms == expected_terms
-marker = '[build tiktokglass mpp 0.1.0-alpha]'
+marker = '[build tiktokglass mpp 0.1.0-alpha sdk-path]'
 keys = ['github.event_name','github.repository','github.event.repository.id','github.event.repository.private',
         'github.ref','github.run_attempt','github.event.deleted','github.event.forced','github.event.after','github.event.head_commit.id','github.event.head_commit.message']
 def literal(token, ctx):
@@ -60,12 +63,37 @@ def actual(ctx):
             if a != b: return False
     return True
 count=0
-for values in itertools.product(('push','workflow_dispatch','pull_request'),('makskorkishko1-dotcom/TikTokGlass','other/repo'),(1516421080,0),(False,True),('refs/heads/main','refs/heads/other','refs/tags/v0.1.0'),('1','2'),(False,True),(False,True),('a','b'),('a','c'),(marker,'ordinary','[build apk]')):
+for values in itertools.product(('push','workflow_dispatch','pull_request'),('makskorkishko1-dotcom/TikTokGlass','other/repo'),(1516421080,0),(False,True),('refs/heads/main','refs/heads/other','refs/tags/v0.1.0'),('1','2'),(False,True),(False,True),('a','b'),('a','c'),(marker,'ordinary','[build apk]','[build tiktokglass mpp 0.1.0-alpha]')):
     ctx=dict(zip(keys,values));ctx['github.sha']='a'
     expected=values==('push','makskorkishko1-dotcom/TikTokGlass',1516421080,False,'refs/heads/main','1',False,False,'a','a',marker)
     assert actual(ctx)==expected
     count+=1
 print('PASS exact public explicit push proof gate:',count,'contexts')
+# Exercise the exact shell resolver block against synthetic official layouts, without running sdkmanager.
+resolver = workflow.split('          # Resolve only the runner',1)[1].split('          "$sdkmanager" --sdk_root=',1)[0]
+resolver = '\n'.join(line[10:] for line in resolver.splitlines()[1:])
+assert resolver.startswith('[[ "$sdk_root" == /*') and 'test -x "$sdkmanager"' in resolver
+with tempfile.TemporaryDirectory(prefix='tiktokglass-sdk-path-') as td:
+    sdk_root = Path(td) / 'sdk path'
+    env = {**os.environ, 'sdk_root':str(sdk_root)}
+    def selected():
+        return subprocess.run(['bash','-ec',resolver+'\nprintf "%s" "$sdkmanager"'],env=env,text=True,capture_output=True)
+    assert selected().returncode != 0
+    version = sdk_root/'cmdline-tools'/'9.0'/'bin'/'sdkmanager';version.parent.mkdir(parents=True);version.write_text('not executed');version.chmod(0o755)
+    newer = sdk_root/'cmdline-tools'/'12.0'/'bin'/'sdkmanager';newer.parent.mkdir(parents=True);newer.write_text('not executed');newer.chmod(0o755)
+    result=selected();assert result.returncode==0 and result.stdout==str(newer)
+    latest = sdk_root/'cmdline-tools'/'latest'/'bin'/'sdkmanager';latest.parent.mkdir(parents=True);latest.write_text('not executed');latest.chmod(0o755)
+    result=selected();assert result.returncode==0 and result.stdout==str(latest)
+    latest.unlink();latest.symlink_to(newer)
+    result=selected();assert result.returncode==0 and result.stdout==str(newer)
+    latest.unlink();outside=Path(td)/'outside'/'bin'/'sdkmanager';outside.parent.mkdir(parents=True);outside.write_text('not executed');outside.chmod(0o755)
+    latest.symlink_to(outside);assert selected().returncode!=0
+    latest.unlink();newer.unlink();version.unlink();assert selected().returncode!=0
+    # A cmdline-tools directory symlink cannot relocate the trusted SDK subtree.
+    import shutil
+    shutil.rmtree(sdk_root/'cmdline-tools');(sdk_root/'cmdline-tools').symlink_to(outside.parent.parent,target_is_directory=True)
+    assert selected().returncode!=0
+print('PASS actual SDK resolver: latest, version fallback, within-root symlink, outside-file/directory rejection, missing; no executable called')
 assert workflow.count("uses: ") == 2
 assert re.search(r"actions/checkout@[0-9a-f]{40}", workflow)
 assert re.search(r"actions/upload-artifact@[0-9a-f]{40}", workflow)

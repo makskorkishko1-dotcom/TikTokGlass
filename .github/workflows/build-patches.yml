@@ -24,7 +24,7 @@ jobs:
       github.event.forced == false &&
       github.event.after == github.sha &&
       github.event.head_commit.id == github.sha &&
-      contains(github.event.head_commit.message, '[build tiktokglass mpp 0.1.0-alpha]')
+      contains(github.event.head_commit.message, '[build tiktokglass mpp 0.1.0-alpha sdk-path]')
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -52,7 +52,20 @@ jobs:
           export JAVA_HOME="${JAVA_HOME_21_X64:?Missing preinstalled JDK 21}"
           export PATH="$JAVA_HOME/bin:$PATH"
           sdk_root="${ANDROID_HOME:?Missing preinstalled Android SDK}"
-          sdkmanager --sdk_root="$sdk_root" 'platforms;android-37' 'build-tools;36.0.0'
+          # Resolve only the runner's preinstalled official SDK command-line tools.
+          [[ "$sdk_root" == /* && "$sdk_root" != / ]]
+          sdk_root="$(realpath -e -- "$sdk_root")"
+          cmdline_root="$sdk_root/cmdline-tools"
+          test -d "$cmdline_root"
+          [[ "$(realpath -e -- "$cmdline_root")" == "$cmdline_root" ]]
+          sdkmanager="$cmdline_root/latest/bin/sdkmanager"
+          if [[ ! -x "$sdkmanager" ]]; then
+            sdkmanager="$(find "$cmdline_root" -mindepth 3 -maxdepth 3 -type f -path '*/bin/sdkmanager' -print | sort -V | tail -1)"
+          fi
+          test -f "$sdkmanager" && test -x "$sdkmanager"
+          sdkmanager="$(realpath -e -- "$sdkmanager")"
+          [[ "$sdkmanager" == "$cmdline_root/"*/bin/sdkmanager ]]
+          "$sdkmanager" --sdk_root="$sdk_root" 'platforms;android-37' 'build-tools;36.0.0'
           test -s "$sdk_root/platforms/android-37/android.jar"
           grep -Eq '^AndroidVersion.ApiLevel=37$' "$sdk_root/platforms/android-37/source.properties"
           grep -Eq '^Pkg.Revision=36\.0\.0$' "$sdk_root/build-tools/36.0.0/source.properties"
