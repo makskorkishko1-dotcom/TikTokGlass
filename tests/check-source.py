@@ -39,10 +39,10 @@ expected_terms = [
     "github.event.repository.id == 1516421080", "github.event.repository.private == false",
     "github.ref == 'refs/heads/main'", "github.run_attempt == '1'", "github.event.deleted == false",
     "github.event.forced == false", "github.event.after == github.sha", "github.event.head_commit.id == github.sha",
-    "contains(github.event.head_commit.message, '[build tiktokglass mpp 0.1.0-alpha api37-package]')",
+    "contains(github.event.head_commit.message, '[build tiktokglass mpp 0.1.0-alpha java11]')",
 ]
 assert terms == expected_terms
-marker = '[build tiktokglass mpp 0.1.0-alpha api37-package]'
+marker = '[build tiktokglass mpp 0.1.0-alpha java11]'
 keys = ['github.event_name','github.repository','github.event.repository.id','github.event.repository.private',
         'github.ref','github.run_attempt','github.event.deleted','github.event.forced','github.event.after','github.event.head_commit.id','github.event.head_commit.message']
 def literal(token, ctx):
@@ -63,7 +63,7 @@ def actual(ctx):
             if a != b: return False
     return True
 count=0
-for values in itertools.product(('push','workflow_dispatch','pull_request'),('makskorkishko1-dotcom/TikTokGlass','other/repo'),(1516421080,0),(False,True),('refs/heads/main','refs/heads/other','refs/tags/v0.1.0'),('1','2'),(False,True),(False,True),('a','b'),('a','c'),(marker,'ordinary','[build apk]','[build tiktokglass mpp 0.1.0-alpha]','[build tiktokglass mpp 0.1.0-alpha sdk-path]')):
+for values in itertools.product(('push','workflow_dispatch','pull_request'),('makskorkishko1-dotcom/TikTokGlass','other/repo'),(1516421080,0),(False,True),('refs/heads/main','refs/heads/other','refs/tags/v0.1.0'),('1','2'),(False,True),(False,True),('a','b'),('a','c'),(marker,'ordinary','[build apk]','[build tiktokglass mpp 0.1.0-alpha]','[build tiktokglass mpp 0.1.0-alpha sdk-path]','[build tiktokglass mpp 0.1.0-alpha api37-package]')):
     ctx=dict(zip(keys,values));ctx['github.sha']='a'
     expected=values==('push','makskorkishko1-dotcom/TikTokGlass',1516421080,False,'refs/heads/main','1',False,False,'a','a',marker)
     assert actual(ctx)==expected
@@ -102,6 +102,14 @@ props_gate='\n'.join(line[10:] for line in props_gate.splitlines())
 assert 'platforms;android-37.0' in workflow and "--channel=0 'platforms;android-37.0' 'build-tools;36.0.0'" in workflow
 assert 'compileSdk = 36' not in (root/'extensions/tiktokglass/build.gradle.kts').read_text()
 assert 'id("software.morphe.patches") version "2.3.1"' in (root/'settings.gradle.kts').read_text()
+# Java contract target exactly matches the pinned Morphe plugin JVM11 Kotlin target.
+patch_gradle=(root/'patches/build.gradle.kts').read_text()
+assert patch_gradle.count('sourceCompatibility = JavaVersion.VERSION_11')==1
+assert patch_gradle.count('targetCompatibility = JavaVersion.VERSION_11')==1
+assert patch_gradle.count('options.release.set(11)')==1
+assert 'tasks.withType<JavaCompile>().configureEach' in patch_gradle
+assert 'compile -encoding UTF-8 --release 11' in (root/'tests/settings/run.sh').read_text()
+assert 'JavaVersion.VERSION_17' in (root/'extensions/tiktokglass/build.gradle.kts').read_text()
 with tempfile.TemporaryDirectory(prefix='tiktokglass-stable-sdk-fixture-') as td:
     base=Path(td);sdk=base/'sdk';listing=base/'tg-stable-sdk-list.txt';env={**os.environ,'RUNNER_TEMP':str(base),'sdk_root':str(sdk)}
     def safe(block): return subprocess.run(['bash','-ec',block],env=env,capture_output=True,text=True).returncode==0

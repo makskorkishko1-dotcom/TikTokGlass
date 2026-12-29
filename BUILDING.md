@@ -5,7 +5,7 @@ The public Morphe template describes building patch bundles independently of
 any target APK using the buildAndroid task. Our source uses that same contract.
 Use a local JDK 21, Android platform API 37.0 stable package `platforms;android-37.0` (revision 2, base SDK, preview 0) and SDK Build Tools 36.0.0 for the pinned Morphe build plugin;
 install Gradle 9.9.4 from its official distribution with the SHA-256 in
-`gradle/wrapper/gradle-wrapper.properties`. No wrapper JAR or launcher is
+`gradle/wrapper/gradle-wrapper.properties`. The patch module explicitly compiles Java against release 11 (class major 55), matching the pinned plugin Kotlin/JVM 11 target; the extension remains Java 17. JDK 21 runs Gradle. No wrapper JAR or launcher is
 included here, so use the verified installed Gradle, not ./gradlew.
 
 ```sh
@@ -41,7 +41,7 @@ The Java contract fixture exercises the real target and settings encoder
 (including properties-injection, malformed Unicode, size and register guards):
 ```sh
 mkdir -p /tmp/tiktokglass-contract-test
-javac -d /tmp/tiktokglass-contract-test patches/src/main/java/app/tiktokglass/patches/PatchContract.java tests/PatchContractTest.java
+javac --release 11 -d /tmp/tiktokglass-contract-test patches/src/main/java/app/tiktokglass/patches/PatchContract.java tests/PatchContractTest.java
 java -cp /tmp/tiktokglass-contract-test PatchContractTest
 ```
 The test does not emulate or certify the actual Morphe bytecode engine.
