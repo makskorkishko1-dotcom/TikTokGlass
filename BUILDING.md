@@ -3,7 +3,7 @@
 This is the patch source, **not** a compiled MPP, APK, or tested TikTok client.
 The public Morphe template describes building patch bundles independently of
 any target APK using the buildAndroid task. Our source uses that same contract.
-Use a local JDK 21, Android platform API 37 and SDK Build Tools 36.0.0 for the pinned Morphe build plugin;
+Use a local JDK 21, Android platform API 37.0 stable package `platforms;android-37.0` (revision 2, base SDK, preview 0) and SDK Build Tools 36.0.0 for the pinned Morphe build plugin;
 install Gradle 9.9.4 from its official distribution with the SHA-256 in
 `gradle/wrapper/gradle-wrapper.properties`. No wrapper JAR or launcher is
 included here, so use the verified installed Gradle, not ./gradlew.

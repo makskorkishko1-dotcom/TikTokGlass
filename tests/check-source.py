@@ -39,10 +39,10 @@ expected_terms = [
     "github.event.repository.id == 1516421080", "github.event.repository.private == false",
     "github.ref == 'refs/heads/main'", "github.run_attempt == '1'", "github.event.deleted == false",
     "github.event.forced == false", "github.event.after == github.sha", "github.event.head_commit.id == github.sha",
-    "contains(github.event.head_commit.message, '[build tiktokglass mpp 0.1.0-alpha sdk-path]')",
+    "contains(github.event.head_commit.message, '[build tiktokglass mpp 0.1.0-alpha api37-package]')",
 ]
 assert terms == expected_terms
-marker = '[build tiktokglass mpp 0.1.0-alpha sdk-path]'
+marker = '[build tiktokglass mpp 0.1.0-alpha api37-package]'
 keys = ['github.event_name','github.repository','github.event.repository.id','github.event.repository.private',
         'github.ref','github.run_attempt','github.event.deleted','github.event.forced','github.event.after','github.event.head_commit.id','github.event.head_commit.message']
 def literal(token, ctx):
@@ -63,14 +63,14 @@ def actual(ctx):
             if a != b: return False
     return True
 count=0
-for values in itertools.product(('push','workflow_dispatch','pull_request'),('makskorkishko1-dotcom/TikTokGlass','other/repo'),(1516421080,0),(False,True),('refs/heads/main','refs/heads/other','refs/tags/v0.1.0'),('1','2'),(False,True),(False,True),('a','b'),('a','c'),(marker,'ordinary','[build apk]','[build tiktokglass mpp 0.1.0-alpha]')):
+for values in itertools.product(('push','workflow_dispatch','pull_request'),('makskorkishko1-dotcom/TikTokGlass','other/repo'),(1516421080,0),(False,True),('refs/heads/main','refs/heads/other','refs/tags/v0.1.0'),('1','2'),(False,True),(False,True),('a','b'),('a','c'),(marker,'ordinary','[build apk]','[build tiktokglass mpp 0.1.0-alpha]','[build tiktokglass mpp 0.1.0-alpha sdk-path]')):
     ctx=dict(zip(keys,values));ctx['github.sha']='a'
     expected=values==('push','makskorkishko1-dotcom/TikTokGlass',1516421080,False,'refs/heads/main','1',False,False,'a','a',marker)
     assert actual(ctx)==expected
     count+=1
 print('PASS exact public explicit push proof gate:',count,'contexts')
 # Exercise the exact shell resolver block against synthetic official layouts, without running sdkmanager.
-resolver = workflow.split('          # Resolve only the runner',1)[1].split('          "$sdkmanager" --sdk_root=',1)[0]
+resolver = workflow.split('          # Resolve only the runner',1)[1].split('          # Exact stable SDK repository2-3.xml',1)[0]
 resolver = '\n'.join(line[10:] for line in resolver.splitlines()[1:])
 assert resolver.startswith('[[ "$sdk_root" == /*') and 'test -x "$sdkmanager"' in resolver
 with tempfile.TemporaryDirectory(prefix='tiktokglass-sdk-path-') as td:
@@ -94,6 +94,30 @@ with tempfile.TemporaryDirectory(prefix='tiktokglass-sdk-path-') as td:
     shutil.rmtree(sdk_root/'cmdline-tools');(sdk_root/'cmdline-tools').symlink_to(outside.parent.parent,target_is_directory=True)
     assert selected().returncode!=0
 print('PASS actual SDK resolver: latest, version fallback, within-root symlink, outside-file/directory rejection, missing; no executable called')
+# Execute the actual stable-list and source.properties gates without installing a package.
+list_gate=workflow.split('          # Require both exact package rows before attempting installation.\n',1)[1].split('          "$sdkmanager" --sdk_root=',1)[0]
+list_gate='\n'.join(line[10:] for line in list_gate.splitlines())
+props_gate=workflow.split('          # Verify the exact stable base SDK, not API 37 preview or another minor release.\n',1)[1].split('          expected=',1)[0]
+props_gate='\n'.join(line[10:] for line in props_gate.splitlines())
+assert 'platforms;android-37.0' in workflow and "--channel=0 'platforms;android-37.0' 'build-tools;36.0.0'" in workflow
+assert 'compileSdk = 36' not in (root/'extensions/tiktokglass/build.gradle.kts').read_text()
+assert 'id("software.morphe.patches") version "2.3.1"' in (root/'settings.gradle.kts').read_text()
+with tempfile.TemporaryDirectory(prefix='tiktokglass-stable-sdk-fixture-') as td:
+    base=Path(td);sdk=base/'sdk';listing=base/'tg-stable-sdk-list.txt';env={**os.environ,'RUNNER_TEMP':str(base),'sdk_root':str(sdk)}
+    def safe(block): return subprocess.run(['bash','-ec',block],env=env,capture_output=True,text=True).returncode==0
+    tools='  build-tools;36.0.0 | 36.0.0 | SDK Build Tools |\n'
+    exact='  platforms;android-37.0 | 2 | Android SDK Platform 37.0 |\n'
+    listing.write_text(exact+tools);assert safe(list_gate)
+    for bad in ('platforms;android-37','platforms;android-37.1','platforms;android-37.0-beta1','platforms;android-36'):
+        listing.write_text(exact.replace('platforms;android-37.0',bad)+tools);assert not safe(list_gate)
+    listing.write_text(exact);assert not safe(list_gate)
+    platform=sdk/'platforms/android-37.0';platform.mkdir(parents=True);(platform/'android.jar').write_bytes(b'synthetic nonempty jar fixture only')
+    props=platform/'source.properties';good='Pkg.Revision=2\nAndroidVersion.ApiLevel=37.0\nAndroidVersion.IsBaseSdk=true\nAndroidVersion.PreviewSdkInt=0\nAndroidVersion.CodeName=\n';props.write_text(good)
+    build_tools=sdk/'build-tools/36.0.0';build_tools.mkdir(parents=True);(build_tools/'source.properties').write_text('Pkg.Revision=36.0.0\n');assert safe(props_gate)
+    for before,after in [('ApiLevel=37.0','ApiLevel=37.1'),('IsBaseSdk=true','IsBaseSdk=false'),('PreviewSdkInt=0','PreviewSdkInt=1'),('CodeName=','CodeName=CinnamonBun'),('Pkg.Revision=2','Pkg.Revision=3')]:
+        props.write_text(good.replace(before,after));assert not safe(props_gate)
+    props.write_text(good);(platform/'android.jar').unlink();assert not safe(props_gate)
+print('PASS actual SDK stable package rows and exact 37.0 base/preview/revision properties; no package download or install')
 assert workflow.count("uses: ") == 2
 assert re.search(r"actions/checkout@[0-9a-f]{40}", workflow)
 assert re.search(r"actions/upload-artifact@[0-9a-f]{40}", workflow)
