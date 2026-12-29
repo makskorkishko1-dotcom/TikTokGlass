@@ -1,0 +1,16 @@
+# Local build outputs and private/user-provided data
+.gradle/
+**/build/
+.idea/
+local.properties
+*.apk
+*.apks
+*.aab
+*.mpp
+*.mpe
+*.jks
+*.keystore
+*.class
+*.log
+.env
+.env.*

@@ -1,0 +1,17 @@
+# Local caption/creator filtering
+
+This module is an original, GPL-3.0-only, narrow implementation of user-selected feed preferences. Its integration contract was informed by HushFeed at commit `49ddc4d07216738af8d2cd9c5ec9ad24bba26d59`:
+
+- [HushFeed main-feed response integration](https://github.com/SysAdminDoc/HushFeed/blob/49ddc4d07216738af8d2cd9c5ec9ad24bba26d59/patches/src/main/kotlin/app/morphe/patches/tiktok/feedfilter/FeedFilterPatch.kt)
+- [HushFeed fingerprint contract](https://github.com/SysAdminDoc/HushFeed/blob/49ddc4d07216738af8d2cd9c5ec9ad24bba26d59/patches/src/main/kotlin/app/morphe/patches/tiktok/feedfilter/Fingerprints.kt)
+- [HushFeed feed model stub contract](https://github.com/SysAdminDoc/HushFeed/blob/49ddc4d07216738af8d2cd9c5ec9ad24bba26d59/extensions/tiktok/stub/src/main/java/com/ss/android/ugc/aweme/feed/model/FeedItemList.java)
+
+The patch adapter must call `app.tiktokglass.extension.FeedFilter.filter(Object)` only at the reviewed `FeedApiService.fetchFeedList` main-feed response return. Do not install this at a shared getter, profile, Following, Friends, search, inbox, or any other broad route.
+
+- Off by default: an explicit patch-time enable switch is required. The optional promo list contributes literal `GGSEL` and `MUSORDROP` caption terms only when opted in. Additional user entries can be separated by newline, comma or semicolon. Creator entries are exact handles (optional leading @), not display names or inferred identities.
+- Normalizes Unicode NFKC, case and ordinary punctuation; matching requires full caption words or phrases, not substrings/regex or inferred promotions. It does not detect spoken brands, OCR, misspellings, or other languages/obfuscations automatically.
+- Keeps official ad-marked and soft-ad-marked items, unknown rows, profile-stamped lists, first-item anchor and an all-matching response intact. This favors ordinary app behavior over attempting to suppress every match. A matching first item, unavailable caption/creator metadata, cached feed pages that never cross the narrow hook, and other feed surfaces may still be visible. Repatch to change immutable patch-time preferences; no account changes or network requests are made.
+- Only known public model fields and public accessors are read (exact public author/uniqueId field fallback only if the corresponding public getter is missing), no private credentials, app data, private service endpoints, remote requests, tracking, logging or account actions. Unsupported model paths and malformed metadata fail open.
+- No segment skipping. HushFeed's [PromoSkip extension](https://github.com/SysAdminDoc/HushFeed/blob/49ddc4d07216738af8d2cd9c5ec9ad24bba26d59/extensions/tiktok/src/main/java/app/morphe/extension/tiktok/captions/PromoSkip.java) obtains the current video's captions through `CaptionCues.fetch(video)`; this introduces network retrieval/timing dependencies beyond the approved local-only narrow subset. Do not claim sponsorship segment support until an independently reviewed local timed-caption hook is available.
+
+Execute `tests/filter/run.sh` to test the actual Java filter entry point on synthetic host models with both getter-only and public-field-only creator layouts. This validates local logic only, not actual TikTok models, DEX patching or on-device compatibility. HushFeed and other applicable GPL notice/attribution texts are retained in the aggregate project.
